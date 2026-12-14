@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Borox Obby Mega</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #1a2639; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #fff; }
+    #game-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    #hud {
+      position: fixed; top: 12px; left: 12px; right: 12px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      pointer-events: none; z-index: 10; gap: 8px; flex-wrap: wrap;
+    }
+    .panel {
+      background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(6px);
+      border: 2px solid rgba(255,255,255,0.18); border-radius: 12px;
+      padding: 8px 14px; font-weight: 700; font-size: 14px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.35); pointer-events: auto;
+    }
+    .stats { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+    .coin-badge { color: #ffd43b; }
+    .stage-badge { color: #4dabf7; }
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    button {
+      background: #2b8a3e; color: #fff; border: none; border-bottom: 3px solid #1b5e20;
+      border-radius: 10px; padding: 8px 12px; font-weight: 800; font-size: 13px;
+      cursor: pointer; transition: transform 0.08s, filter 0.12s;
+    }
+    button:active { transform: translateY(2px); }
+    button.secondary { background: #3b5bdb; border-bottom-color: #1864ab; }
+    button.warn { background: #e67700; border-bottom-color: #b35900; }
+    #overlay, #shop-modal, #fallback-box {
+      position: fixed; inset: 0; background: rgba(10, 15, 28, 0.86);
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      text-align: center; padding: 24px; z-index: 30;
+    }
+    #shop-modal, #fallback-box { display: none; }
+    .card {
+      background: #1e293b; border: 3px solid #38bdf8; border-radius: 18px;
+      padding: 24px; max-width: 440px; width: 100%; box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+    }
+    h1 { font-size: 30px; margin-bottom: 8px; color: #38bdf8; letter-spacing: 1px; }
+    p { font-size: 14px; color: #cbd5e1; line-height: 1.5; margin-bottom: 16px; }
+    .skin-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 14px 0; }
+    .skin-item {
+      background: #0f172a; border: 2px solid #334155; border-radius: 12px; padding: 10px;
+      cursor: pointer; font-weight: 700; font-size: 13px;
+    }
+    .skin-item.active { border-color: #ffd43b; background: #1e293b; }
+    #toast {
+      position: fixed; top: 72px; left: 50%; transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.9); border: 2px solid #ffd43b; color: #ffd43b;
+      padding: 8px 18px; border-radius: 999px; font-weight: 800; font-size: 15px;
+      opacity: 0; transition: opacity 0.25s; pointer-events: none; z-index: 25;
+    }
+    #touch-controls {
+      position: fixed; bottom: 18px; left: 18px; right: 18px;
+      display: flex; justify-content: space-between; align-items: flex-end;
+      pointer-events: none; z-index: 15;
+    }
+    #joystick-zone {
+      width: 120px; height: 120px; border-radius: 50%;
+      background: rgba(255,255,255,0.12); border: 2px solid rgba(255,255,255,0.28);
+      position: relative; pointer-events: auto; touch-action: none;
+    }
+    #joystick-knob {
+      width: 48px; height: 48px; border-radius: 50%;
+      background: rgba(56, 189, 248, 0.85); border: 2px solid #fff;
+      position: absolute; top: 34px; left: 34px; pointer-events: none;
+    }
+    #jump-btn {
+      width: 84px; height: 84px; border-radius: 50%;
+      background: rgba(43, 138, 62, 0.85); border: 3px solid #fff;
+      font-size: 15px; font-weight: 900; pointer-events: auto; touch-action: none;
+      display: flex; align-items: center; justify-content: center;
+    }
+    @media (min-width: 900px) and (pointer: fine) {
+      #touch-controls { opacity: 0.45; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <div id="hud">
+    <div class="panel stats">
+      <span class="stage-badge" id="stage-label">Etapa 1 / 5</span>
+      <span class="coin-badge">Borox Coins: <span id="coins-label">0</span></span>
+      <span>Muertes: <span id="deaths-label">0</span></span>
+    </div>
+    <div class="panel btn-row">
+      <button class="secondary" id="btn-shop">Aspecto</button>
+      <button class="warn" id="btn-checkpoint">Checkpoint</button>
+      <button id="btn-reset">Reiniciar</button>
+    </div>
+  </div>
+
+  <div id="toast">¡Checkpoint guardado!</div>
+
+  <div id="touch-controls">
+    <div id="joystick-zone"><div id="joystick-knob"></div></div>
+    <button id="jump-btn">SALTAR</button>
+  </div>
+
+  <div id="overlay">
+    <div class="card">
+      <h1>BOROX OBBY MEGA</h1>
+      <p>Supera las 5 etapas de bloques, esquiva la lava roja, recoge <strong>Borox Coins</strong> y llega a la meta.<br><br>
+      <strong>PC:</strong> WASD o Flechas para moverte, Espacio para saltar (doble salto disponible), arrastra con el ratón para girar la cámara.<br>
+      <strong>Celular:</strong> Joystick izquierdo, botón SALTAR derecho y desliza la pantalla para girar la cámara.</p>
+      <button id="btn-play" style="width:100%; font-size:16px; padding:12px;">¡JUGAR AHORA!</button>
+    </div>
+  </div>
+
+  <div id="shop-modal">
+    <div class="card">
+      <h1>Personalizar Avatar</h1>
+      <p>Elige el estilo de tu personaje Borox:</p>
+      <div class="skin-grid" id="skin-options">
+        <div class="skin-item active" data-skin="classic">Clásico Amarillo/Azul</div>
+        <div class="skin-item" data-skin="ninja">Ninja Sombra</div>
+        <div class="skin-item" data-skin="lava">Caballero Lava</div>
+        <div class="skin-item" data-skin="cyber">Cyber Neón</div>
+      </div>
+      <div class="skin-grid" id="hat-options">
+        <div class="skin-item active" data-hat="none">Sin Sombrero</div>
+        <div class="skin-item" data-hat="cap">Gorra Roja</div>
+        <div class="skin-item" data-hat="crown">Corona Dorada</div>
+        <div class="skin-item" data-hat="tophat">Galera Elegante</div>
+      </div>
+      <button id="btn-close-shop" style="width:100%; margin-top:10px;">Listo</button>
+    </div>
+  </div>
+
+  <div id="fallback-box">
+    <div class="card">
+      <h1 style="color:#f87171;">No se pudo iniciar 3D</h1>
+      <p id="fallback-msg">Este navegador no pudo cargar el motor 3D (Three.js / WebGL). Revisa tu conexión a internet o abre el archivo en Chrome, Edge o Safari actualizado.</p>
+      <button onclick="location.reload()">Reintentar</button>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    (function () {
+      const fallbackBox = document.getElementById('fallback-box');
+      if (typeof THREE === 'undefined') {
+        fallbackBox.style.display = 'flex';
+        return;
+      }
+
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('game-canvas'), antialias: true });
+      } catch (e) {
+        fallbackBox.style.display = 'flex';
+        return;
+      }
+
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.shadowMap.enabled = true;
+
+      // Audio sintetizado Web Audio API
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const audioCtx = AudioCtx ? new AudioCtx() : null;
+      function playTone(freq, type, duration, slideTo) {
+        if (!audioCtx) return;
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, audioCtx.currentTime + duration);
+        gain.gain.setValueAtTime(0.14, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+      }
+      function sfxJump() { playTone(320, 'square', 0.16, 560); }
+      function sfxCoin() { playTone(880, 'sine', 0.14, 1320); }
+      function sfxCheckpoint() { playTone(523, 'triangle', 0.25, 784); }
+      function sfxOof() { playTone(190, 'sawtooth', 0.32, 75); }
+
+      // Textura de studs estilo bloques
+      function createStudTexture(hexColor) {
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 128;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = hexColor;
+        ctx.fillRect(0, 0, 128, 128);
+        ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(2, 2, 124, 124);
+        for (let x = 32; x <= 96; x += 64) {
+          for (let y = 32; y <= 96; y += 64) {
+            ctx.beginPath();
+            ctx.arc(x, y, 16, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255,255,255,0.16)';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+          }
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+      }
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x6ec6ff);
+      scene.fog = new THREE.Fog(0x6ec6ff, 45, 160);
+
+      const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 300);
+
+      const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.85);
+      scene.add(hemiLight);
+      const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+      dirLight.position.set(25, 45, 20);
+      dirLight.castShadow = true;
+      scene.add(dirLight);
+
+      // Estado guardado
+      const saved = JSON.parse(localStorage.getItem('borox_obby_save') || '{}');
+      let state = {
+        stage: saved.stage || 1,
+        coins: saved.coins || 0,
+        deaths: saved.deaths || 0,
+        skin: saved.skin || 'classic',
+        hat: saved.hat || 'none'
+      };
+      function saveState() {
+        localStorage.setItem('borox_obby_save', JSON.stringify(state));
+        document.getElementById('stage-label').textContent = `Etapa ${state.stage} / 5`;
+        document.getElementById('coins-label').textContent = state.coins;
+        document.getElementById('deaths-label').textContent = state.deaths;
+      }
+
+      const toastEl = document.getElementById('toast');
+      let toastTimer = null;
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.style.opacity = '1';
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { toastEl.style.opacity = '0'; }, 1800);
+      }
+
+      // Avatar Borox
+      const playerGroup = new THREE.Group();
+      scene.add(playerGroup);
+
+      const skins = {
+        classic: { head: 0xfacc15, torso: 0x2563eb, legs: 0x16a34a },
+        ninja:   { head: 0x1e293b, torso: 0x0f172a, legs: 0x334155 },
+        lava:    { head: 0xf97316, torso: 0xb91c1c, legs: 0x1f2937 },
+        cyber:   { head: 0x38bdf8, torso: 0x7c3aed, legs: 0x0f172a }
+      };
+
+      const bodyParts = {};
+      function buildAvatar() {
+        while (playerGroup.children.length) playerGroup.remove(playerGroup.children[0]);
+        const pal = skins[state.skin] || skins.classic;
+
+        const legGeo = new THREE.BoxGeometry(0.45, 0.9, 0.45);
+        const legMat = new THREE.MeshStandardMaterial({ color: pal.legs });
+        bodyParts.leftLeg = new THREE.Mesh(legGeo, legMat);
+        bodyParts.leftLeg.position.set(-0.25, 0.45, 0);
+        bodyParts.rightLeg = new THREE.Mesh(legGeo, legMat);
+        bodyParts.rightLeg.position.set(0.25, 0.45, 0);
+
+        const torso = new THREE.Mesh(
+          new THREE.BoxGeometry(1.0, 1.0, 0.5),
+          new THREE.MeshStandardMaterial({ color: pal.torso })
+        );
+        torso.position.y = 1.4;
+
+        const armGeo = new THREE.BoxGeometry(0.42, 0.95, 0.45);
+        const armMat = new THREE.MeshStandardMaterial({ color: pal.head });
+        bodyParts.leftArm = new THREE.Mesh(armGeo, armMat);
+        bodyParts.leftArm.position.set(-0.74, 1.4, 0);
+        bodyParts.rightArm = new THREE.Mesh(armGeo, armMat);
+        bodyParts.rightArm.position.set(0.74, 1.4, 0);
+
+        const head = new THREE.Mesh(
+          new THREE.BoxGeometry(0.72, 0.72, 0.72),
+          new THREE.MeshStandardMaterial({ color: pal.head })
+        );
+        head.position.y = 2.28;
+
+        // Ojos simples
+        const eyeGeo = new THREE.BoxGeometry(0.1, 0.1, 0.05);
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
+        const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
+        eyeL.position.set(-0.16, 2.34, 0.36);
+        const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
+        eyeR.position.set(0.16, 2.34, 0.36);
+
+        playerGroup.add(bodyParts.leftLeg, bodyParts.rightLeg, torso, bodyParts.leftArm, bodyParts.rightArm, head, eyeL, eyeR);
+
+        if (state.hat === 'cap') {
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.25, 0.85), new THREE.MeshStandardMaterial({ color: 0xdc2626 }));
+          cap.position.set(0, 2.7, 0.06);
+          playerGroup.add(cap);
+        } else if (state.hat === 'crown') {
+          const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.34, 0.32, 6), new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.5, roughness: 0.25 }));
+          crown.position.set(0, 2.76, 0);
+          playerGroup.add(crown);
+        } else if (state.hat === 'tophat') {
+          const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.08, 16), new THREE.MeshStandardMaterial({ color: 0x111827 }));
+          brim.position.set(0, 2.66, 0);
+          const top = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.52, 16), new THREE.MeshStandardMaterial({ color: 0x111827 }));
+          top.position.set(0, 2.94, 0);
+          playerGroup.add(brim, top);
+        }
+      }
+
+      // Construcción del circuito Obby
+      const platforms = [];
+      const hazards = [];
+      const movingPlatforms = [];
+      const fadingPlatforms = [];
+      const checkpoints = [];
+      const coins = [];
+
+      function addBlock(x, y, z, w, h, d, colorHex, type = 'solid', extra = {}) {
+        const tex = createStudTexture(colorHex);
+        tex.repeat.set(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(d / 2)));
+        const mat = new THREE.MeshStandardMaterial({
+          map: tex,
+          emissive: type === 'lava' ? 0xdc2626 : (type === 'goal' ? 0xfacc15 : 0x000000),
+          emissiveIntensity: type === 'lava' ? 0.45 : (type === 'goal' ? 0.35 : 0),
+          transparent: type === 'fade',
+          opacity: 1
+        });
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        mesh.position.set(x, y, z);
+        mesh.receiveShadow = true;
+        mesh.castShadow = true;
+        scene.add(mesh);
+
+        const item = { mesh, x, y, z, w, h, d, type, ...extra };
+        if (type === 'lava') hazards.push(item);
+        else platforms.push(item);
+
+        if (type === 'move') movingPlatforms.push(item);
+        if (type === 'fade') fadingPlatforms.push(item);
+        if (type === 'checkpoint' || type === 'goal') checkpoints.push(item);
+        return item;
+      }
+
+      function addCoin(x, y, z) {
+        const mesh = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.55, 0.55, 0.18, 16),
+          new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.35, metalness: 0.6, roughness: 0.2 })
+        );
+        mesh.rotation.x = Math.PI / 2;
+        mesh.position.set(x, y, z);
+        scene.add(mesh);
+        coins.push({ mesh, collected: false, baseY: y });
+      }
+
+      // Etapa 1: Inicio y saltos básicos
+      addBlock(0, 0, 0, 8, 1, 8, '#3b82f6', 'checkpoint', { stageNum: 1 });
+      addBlock(0, 0, -9, 5, 1, 5, '#22c55e');
+      addCoin(0, 1.5, -9);
+      addBlock(0, 0.6, -17, 5, 1, 5, '#eab308');
+      addBlock(0, 1.2, -25, 5, 1, 5, '#22c55e');
+      addCoin(0, 2.7, -25);
+
+      // Etapa 2: Barras de lava
+      addBlock(0, 1.2, -34, 8, 1, 7, '#38bdf8', 'checkpoint', { stageNum: 2 });
+      addBlock(0, 1.2, -46, 7, 1, 14, '#cbd5e1');
+      addBlock(0, 1.9, -42, 7, 0.5, 1.2, '#ef4444', 'lava');
+      addBlock(0, 1.9, -49, 7, 0.5, 1.2, '#ef4444', 'lava');
+      addCoin(0, 2.7, -45.5);
+
+      // Etapa 3: Plataformas móviles
+      addBlock(0, 1.2, -58, 8, 1, 7, '#38bdf8', 'checkpoint', { stageNum: 3 });
+      addBlock(0, 1.2, -68, 4.5, 1, 4.5, '#a855f7', 'move', { axis: 'x', range: 4.5, speed: 2.1, phase: 0 });
+      addCoin(0, 2.7, -68);
+      addBlock(0, 1.6, -78, 4.5, 1, 4.5, '#a855f7', 'move', { axis: 'x', range: 4.5, speed: 2.5, phase: Math.PI });
+      addCoin(0, 3.1, -78);
+
+      // Etapa 4: Bloques que desaparecen
+      addBlock(0, 1.8, -89, 8, 1, 7, '#38bdf8', 'checkpoint', { stageNum: 4 });
+      addBlock(-2.4, 2.0, -98, 3.6, 1, 3.6, '#f97316', 'fade', { timer: 0, triggered: false, hidden: false });
+      addBlock(2.4, 2.3, -105, 3.6, 1, 3.6, '#f97316', 'fade', { timer: 0, triggered: false, hidden: false });
+      addCoin(2.4, 3.8, -105);
+      addBlock(0, 2.6, -112, 3.6, 1, 3.6, '#f97316', 'fade', { timer: 0, triggered: false, hidden: false });
+
+      // Etapa 5: Tramo final y Meta
+      addBlock(0, 2.6, -122, 8, 1, 7, '#38bdf8', 'checkpoint', { stageNum: 5 });
+      addBlock(0, 3.2, -132, 3.5, 1, 4, '#22c55e');
+      addBlock(0, 4.0, -141, 3.5, 1, 4, '#ef4444', 'lava');
+      addBlock(-3.2, 4.0, -141, 2.8, 1, 4, '#eab308');
+      addBlock(3.2, 4.0, -141, 2.8, 1, 4, '#eab308');
+      addCoin(-3.2, 5.5, -141);
+      addCoin(3.2, 5.5, -141);
+      addBlock(0, 4.6, -152, 10, 1.2, 10, '#facc15', 'goal', { stageNum: 5 });
+
+      // Física y controles
+      let pos = new THREE.Vector3(0, 2, 0);
+      let vel = new THREE.Vector3(0, 0, 0);
+      let onGround = false;
+      let jumpsLeft = 2;
+      let camYaw = 0;
+      let camPitch = 0.32;
+      let walkTime = 0;
+
+      function getSpawnForStage(stageNum) {
+        const cp = checkpoints.find(c => c.stageNum === stageNum) || checkpoints[0];
+        return new THREE.Vector3(cp.x, cp.y + 1.5, cp.z);
+      }
+
+      function respawn(isDeath) {
+        if (isDeath) {
+          state.deaths += 1;
+          sfxOof();
+          showToast('¡OOF! Volviendo al checkpoint...');
+          saveState();
+        }
+        pos.copy(getSpawnForStage(state.stage));
+        vel.set(0, 0, 0);
+        jumpsLeft = 2;
+      }
+
+      function doJump() {
+        if (jumpsLeft > 0) {
+          vel.y = 11.2;
+          onGround = false;
+          jumpsLeft--;
+          sfxJump();
+        }
+      }
+
+      const keys = {};
+      window.addEventListener('keydown', (e) => {
+        keys[e.code] = true;
+        if (e.code === 'Space') {
+          e.preventDefault();
+          doJump();
+        }
+      });
+      window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+      // Rotación cámara con ratón o toque
+      let draggingCam = false;
+      let lastPointerX = 0, lastPointerY = 0;
+      const canvas = document.getElementById('game-canvas');
+      canvas.addEventListener('pointerdown', (e) => {
+        draggingCam = true;
+        lastPointerX = e.clientX;
+        lastPointerY = e.clientY;
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!draggingCam) return;
+        const dx = e.clientX - lastPointerX;
+        const dy = e.clientY - lastPointerY;
+        lastPointerX = e.clientX;
+        lastPointerY = e.clientY;
+        camYaw -= dx * 0.0065;
+        camPitch = Math.max(0.08, Math.min(1.1, camPitch + dy * 0.005));
+      });
+      window.addEventListener('pointerup', () => { draggingCam = false; });
+
+      // Joystick táctil
+      const joyZone = document.getElementById('joystick-zone');
+      const joyKnob = document.getElementById('joystick-knob');
+      let joyVec = { x: 0, y: 0 };
+      let joyTouchId = null;
+
+      joyZone.addEventListener('touchstart', (e) => {
+        e.stopPropagation();
+        const t = e.changedTouches[0];
+        joyTouchId = t.identifier;
+      }, { passive: true });
+
+      joyZone.addEventListener('touchmove', (e) => {
+        e.stopPropagation();
+        for (const t of e.changedTouches) {
+          if (t.identifier === joyTouchId) {
+            const rect = joyZone.getBoundingClientRect();
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
+            let dx = t.clientX - cx;
+            let dy = t.clientY - cy;
+            const maxR = 36;
+            const dist = Math.hypot(dx, dy);
+            if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+            joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+            joyVec.x = dx / maxR;
+            joyVec.y = dy / maxR;
+          }
+        }
+      }, { passive: true });
+
+      function resetJoystick() {
+        joyTouchId = null;
+        joyVec = { x: 0, y: 0 };
+        joyKnob.style.transform = 'translate(0px, 0px)';
+      }
+      joyZone.addEventListener('touchend', resetJoystick);
+      joyZone.addEventListener('touchcancel', resetJoystick);
+
+      document.getElementById('jump-btn').addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        doJump();
+      });
+      document.getElementById('jump-btn').addEventListener('click', doJump);
+
+      // Botones UI
+      document.getElementById('btn-play').addEventListener('click', () => {
+        document.getElementById('overlay').style.display = 'none';
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+      });
+      document.getElementById('btn-checkpoint').addEventListener('click', () => respawn(false));
+      document.getElementById('btn-reset').addEventListener('click', () => {
+        state.stage = 1;
+        state.coins = 0;
+        state.deaths = 0;
+        coins.forEach(c => { c.collected = false; c.mesh.visible = true; });
+        saveState();
+        respawn(false);
+        showToast('Progreso reiniciado');
+      });
+
+      const shopModal = document.getElementById('shop-modal');
+      document.getElementById('btn-shop').addEventListener('click', () => { shopModal.style.display = 'flex'; });
+      document.getElementById('btn-close-shop').addEventListener('click', () => { shopModal.style.display = 'none'; });
+
+      document.querySelectorAll('#skin-options .skin-item').forEach(el => {
+        if (el.dataset.skin === state.skin) el.classList.add('active');
+        else el.classList.remove('active');
+        el.addEventListener('click', () => {
+          document.querySelectorAll('#skin-options .skin-item').forEach(i => i.classList.remove('active'));
+          el.classList.add('active');
+          state.skin = el.dataset.skin;
+          buildAvatar();
+          saveState();
+        });
+      });
+
+      document.querySelectorAll('#hat-options .skin-item').forEach(el => {
+        if (el.dataset.hat === state.hat) el.classList.add('active');
+        else el.classList.remove('active');
+        el.addEventListener('click', () => {
+          document.querySelectorAll('#hat-options .skin-item').forEach(i => i.classList.remove('active'));
+          el.classList.add('active');
+          state.hat = el.dataset.hat;
+          buildAvatar();
+          saveState();
+        });
+      });
+
+      buildAvatar();
+      saveState();
+      respawn(false);
+
+      // Bucle principal
+      let lastTime = performance.now();
+      function animate(now) {
+        requestAnimationFrame(animate);
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+
+        // Actualizar plataformas móviles
+        const elapsed = now * 0.001;
+        for (const mp of movingPlatforms) {
+          const prevX = mp.mesh.position.x;
+          mp.mesh.position.x = mp.x + Math.sin(elapsed * mp.speed + mp.phase) * mp.range;
+          mp.dx = mp.mesh.position.x - prevX;
+        }
+
+        // Actualizar plataformas que desaparecen
+        for (const fp of fadingPlatforms) {
+          if (fp.triggered && !fp.hidden) {
+            fp.timer += dt;
+            fp.mesh.material.opacity = Math.max(0.15, 1 - fp.timer / 1.1);
+            if (fp.timer >= 1.1) {
+              fp.hidden = true;
+              fp.mesh.visible = false;
+              fp.timer = 0;
+            }
+          } else if (fp.hidden) {
+            fp.timer += dt;
+            if (fp.timer >= 2.4) {
+              fp.hidden = false;
+              fp.triggered = false;
+              fp.timer = 0;
+              fp.mesh.visible = true;
+              fp.mesh.material.opacity = 1;
+            }
+          }
+        }
+
+        // Movimiento jugador
+        let moveX = joyVec.x;
+        let moveZ = joyVec.y;
+        if (keys['KeyA'] || keys['ArrowLeft']) moveX -= 1;
+        if (keys['KeyD'] || keys['ArrowRight']) moveX += 1;
+        if (keys['KeyW'] || keys['ArrowUp']) moveZ -= 1;
+        if (keys['KeyS'] || keys['ArrowDown']) moveZ += 1;
+
+        const len = Math.hypot(moveX, moveZ);
+        if (len > 1) { moveX /= len; moveZ /= len; }
+
+        const sinY = Math.sin(camYaw);
+        const cosY = Math.cos(camYaw);
+        const worldVX = (moveX * cosY + moveZ * sinY) * 8.5;
+        const worldVZ = (-moveX * sinY + moveZ * cosY) * 8.5;
+
+        pos.x += worldVX * dt;
+        pos.z += worldVZ * dt;
+
+        if (len > 0.05) {
+          const targetRot = Math.atan2(worldVX, worldVZ);
+          playerGroup.rotation.y = targetRot;
+          walkTime += dt * 11;
+          const swing = Math.sin(walkTime) * 0.65;
+          bodyParts.leftLeg.rotation.x = swing;
+          bodyParts.rightLeg.rotation.x = -swing;
+          bodyParts.leftArm.rotation.x = -swing;
+          bodyParts.rightArm.rotation.x = swing;
+        } else {
+          bodyParts.leftLeg.rotation.x = 0;
+          bodyParts.rightLeg.rotation.x = 0;
+          bodyParts.leftArm.rotation.x = 0;
+          bodyParts.rightArm.rotation.x = 0;
+        }
+
+        // Gravedad y colisiones
+        vel.y -= 26 * dt;
+        pos.y += vel.y * dt;
+        onGround = false;
+
+        for (const p of platforms) {
+          if (p.hidden) continue;
+          const px = p.mesh.position.x;
+          const py = p.mesh.position.y;
+          const pz = p.mesh.position.z;
+          const halfW = p.w / 2 + 0.35;
+          const halfD = p.d / 2 + 0.35;
+          const topY = py + p.h / 2;
+
+          if (Math.abs(pos.x - px) <= halfW && Math.abs(pos.z - pz) <= halfD) {
+            if (vel.y <= 0 && pos.y >= topY - 0.55 && pos.y <= topY + 0.25) {
+              pos.y = topY;
+              vel.y = 0;
+              onGround = true;
+              jumpsLeft = 2;
+              if (p.dx) pos.x += p.dx;
+              if (p.type === 'fade' && !p.triggered) p.triggered = true;
+              if (p.stageNum && p.stageNum > state.stage) {
+                state.stage = p.stageNum;
+                sfxCheckpoint();
+                showToast(`¡Checkpoint Etapa ${state.stage}!`);
+                saveState();
+              }
+              if (p.type === 'goal' && !p.won) {
+                p.won = true;
+                sfxCheckpoint();
+                showToast('🏆 ¡COMPLETASTE BOROX OBBY MEGA!');
+                setTimeout(() => { p.won = false; }, 3500);
+              }
+            }
+          }
+        }
+
+        // Lava
+        for (const h of hazards) {
+          const hx = h.mesh.position.x, hy = h.mesh.position.y, hz = h.mesh.position.z;
+          if (
+            Math.abs(pos.x - hx) <= h.w / 2 + 0.3 &&
+            Math.abs(pos.z - hz) <= h.d / 2 + 0.3 &&
+            pos.y <= hy + h.h / 2 + 0.1 &&
+            pos.y + 2.2 >= hy - h.h / 2
+          ) {
+            respawn(true);
+            break;
+          }
+        }
+
+        // Caída al vacío
+        if (pos.y < -14) respawn(true);
+
+        // Monedas Borox Coins
+        for (const c of coins) {
+          if (c.collected) continue;
+          c.mesh.rotation.z += dt * 3;
+          c.mesh.position.y = c.baseY + Math.sin(elapsed * 3.5) * 0.18;
+          if (pos.distanceTo(c.mesh.position) < 1.65) {
+            c.collected = true;
+            c.mesh.visible = false;
+            state.coins += 1;
+            sfxCoin();
+            saveState();
+          }
+        }
+
+        playerGroup.position.copy(pos);
+
+        // Cámara tercera persona
+        const camDist = 9.5;
+        const camX = pos.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist;
+        const camY = pos.y + 2.2 + Math.sin(camPitch) * camDist;
+        const camZ = pos.z + Math.cos(camYaw) * Math.cos(camPitch) * camDist;
+        camera.position.lerp(new THREE.Vector3(camX, camY, camZ), 0.22);
+        camera.lookAt(pos.x, pos.y + 1.6, pos.z);
+
+        renderer.render(scene, camera);
+      }
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>
